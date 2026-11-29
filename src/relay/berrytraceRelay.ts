@@ -51,7 +51,6 @@ import {
 } from './recordSwBridge';
 import { installAnnotateSwBridge, rebindAnnotateChannel } from './annotate/annotateSwBridge';
 import { wakeVerdict } from './manualWake';
-import { runSelfTest } from './selftest';
 import { listPageFrames, scriptTarget } from './injectFrames';
 import { findActiveTab } from './activeTab';
 import { browserIdFromUserAgent } from './browserId';
@@ -655,9 +654,8 @@ export class BerrytraceRelay {
         return;
       }
       // ── 「只注入、不挂调试器」通道（宿主端 inject:true）──────────────────────
-      // 起因：部分站点（实测 life-data.cn，字节安全 SDK）只要标签挂着 chrome.debugger，
-      // 页面就起不来 / 几秒内把调试会话断掉；挂得早晚都一样（2026-11-12 Windows 实测）。
-      // 这一组调用全程不碰 chrome.debugger，页面里看不到调试连接。
+      // 有的页面在挂着 chrome.debugger 时打不开或会断开调试会话（2026-11-12 Windows 实测），
+      // 这一组调用不挂调试器，改用扩展的 scripting 接口在页面里执行。
       // 失效条件：宿主不再有 inject 通道（`git grep -n "inject: true\|inject:true" -- electron` 零命中）后可删。
       if (msg.method === 'berrytrace.pageEval') {
         // 在标签页的主世界里执行一段 JS 字符串，等它（含 Promise）出结果。
@@ -952,15 +950,6 @@ export class BerrytraceRelay {
           挂上了,
         }));
         ws.send(JSON.stringify({ id: msg.id, result: { build: RELAY_BUILD, tabs: out } }));
-        return;
-      }
-      if (msg.method === 'berrytrace.selftest') {
-        const report = await runSelfTest(
-          (msg.params?.[0] ?? {}) as { fixtureBase: string },
-          // 逐条上报：连接万一中途断了，宿主至少知道断在哪一条上。
-          (c) => { try { ws.send(JSON.stringify({ method: 'berrytrace.case', params: [c] })); } catch { /* 断了就断了 */ } },
-        );
-        ws.send(JSON.stringify({ id: msg.id, result: report }));
         return;
       }
       ws.send(JSON.stringify({ id: msg.id, error: `未知方法 ${msg.method}` }));
