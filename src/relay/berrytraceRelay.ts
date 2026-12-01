@@ -52,6 +52,7 @@ import {
 import { installAnnotateSwBridge, rebindAnnotateChannel } from './annotate/annotateSwBridge';
 import { wakeVerdict } from './manualWake';
 import { listPageFrames, scriptTarget } from './injectFrames';
+import { captureTabView, dispatchPageInput, shrinkJpeg, type CaptureTabOptions, type PageInputEvent } from './takeoverView';
 import { findActiveTab } from './activeTab';
 import { browserIdFromUserAgent } from './browserId';
 
@@ -685,6 +686,25 @@ export class BerrytraceRelay {
           },
         });
         ws.send(JSON.stringify({ id: msg.id, result: injected?.result ?? { ok: false, error: 'executeScript 没有返回' } }));
+        return;
+      }
+      // 请人接管时不挂调试器的画面与输入（为什么见 takeoverView.ts 文件头）。
+      if (msg.method === 'berrytrace.captureTab') {
+        const { tabId, quality, maxWidth, maxHeight } = (msg.params?.[0] ?? {}) as { tabId?: number } & CaptureTabOptions;
+        if (typeof tabId !== 'number') throw new Error('captureTab 要 tabId');
+        const result = await captureTabView(
+          { tabs: chrome.tabs as never, windows: chrome.windows as never, scripting: chrome.scripting as never, shrink: shrinkJpeg },
+          tabId,
+          { quality, maxWidth, maxHeight },
+        );
+        ws.send(JSON.stringify({ id: msg.id, result }));
+        return;
+      }
+      if (msg.method === 'berrytrace.pageInput') {
+        const { tabId, event, focusFrameId } = (msg.params?.[0] ?? {}) as { tabId?: number; event?: PageInputEvent; focusFrameId?: number };
+        if (typeof tabId !== 'number' || !event || typeof event.type !== 'string') throw new Error('pageInput 要 tabId 和 event');
+        const result = await dispatchPageInput(chrome.scripting as never, tabId, event, focusFrameId);
+        ws.send(JSON.stringify({ id: msg.id, result }));
         return;
       }
       if (msg.method === 'berrytrace.listFrames') {
