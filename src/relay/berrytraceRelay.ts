@@ -50,6 +50,7 @@ import {
   type RecordingStateView,
 } from './recordSwBridge';
 import { installAnnotateSwBridge, rebindAnnotateChannel } from './annotate/annotateSwBridge';
+import { injectPageToolScript, installPageToolSwBridge, rebindPageToolChannel } from './pageTool/pageToolSwBridge';
 import { wakeVerdict } from './manualWake';
 import { listPageFrames, scriptTarget } from './injectFrames';
 import { captureTabView, dispatchPageInput, shrinkJpeg, type CaptureTabOptions, type PageInputEvent } from './takeoverView';
@@ -658,6 +659,13 @@ export class BerrytraceRelay {
       // 有的页面在挂着 chrome.debugger 时打不开或会断开调试会话（2026-11-12 Windows 实测），
       // 这一组调用不挂调试器，改用扩展的 scripting 接口在页面里执行。
       // 失效条件：宿主不再有 inject 通道（`git grep -n "inject: true\|inject:true" -- electron` 零命中）后可删。
+      // 宿主 browser_current_tab action=bridge：往标签注入网页调插件工具的转发脚本（pageTool/ 文件头）
+      if (msg.method === 'berrytrace.pageToolInject') {
+        const { tabId } = (msg.params?.[0] ?? {}) as { tabId?: number };
+        if (typeof tabId !== 'number') throw new Error('pageToolInject 要 tabId');
+        ws.send(JSON.stringify({ id: msg.id, result: await injectPageToolScript(tabId) }));
+        return;
+      }
       if (msg.method === 'berrytrace.pageEval') {
         // 在标签页的主世界里执行一段 JS 字符串，等它（含 Promise）出结果。
         // 返回 {ok:true,value} 或 {ok:false,error}：站点脚本抛错不算通道故障，交给上层按返回值判断。
@@ -1082,9 +1090,11 @@ export function initBerrytraceRelay(): BerrytraceRelay {
     recordingBridgeInstalled = true;
     installRecordingSwBridge(singleton);
     installAnnotateSwBridge(singleton);   // 标记模式：同样顶层同步装
+    installPageToolSwBridge(singleton);   // 网页调插件工具：同样顶层同步装
   } else {
     rebindRecordingChannel(singleton);   // restartBerrytraceRelay 换了对象
     rebindAnnotateChannel(singleton);
+    rebindPageToolChannel(singleton);
   }
   installKeepaliveAlarm();
   installUserActivityWake();
