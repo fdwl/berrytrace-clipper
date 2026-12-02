@@ -661,9 +661,9 @@ export class BerrytraceRelay {
       // 失效条件：宿主不再有 inject 通道（`git grep -n "inject: true\|inject:true" -- electron` 零命中）后可删。
       // 宿主 browser_current_tab action=bridge：往标签注入网页调插件工具的转发脚本（pageTool/ 文件头）
       if (msg.method === 'berrytrace.pageToolInject') {
-        const { tabId } = (msg.params?.[0] ?? {}) as { tabId?: number };
+        const { tabId, frameId, allFrames, watch } = (msg.params?.[0] ?? {}) as { tabId?: number; frameId?: number; allFrames?: boolean; watch?: boolean };
         if (typeof tabId !== 'number') throw new Error('pageToolInject 要 tabId');
-        ws.send(JSON.stringify({ id: msg.id, result: await injectPageToolScript(tabId) }));
+        ws.send(JSON.stringify({ id: msg.id, result: await injectPageToolScript(tabId, { frameId, allFrames: allFrames === true, watch: watch === true }) }));
         return;
       }
       if (msg.method === 'berrytrace.pageEval') {
