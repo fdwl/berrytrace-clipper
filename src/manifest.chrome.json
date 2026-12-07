@@ -17,7 +17,8 @@
     "declarativeNetRequest",
     "debugger",
     "offscreen",
-    "nativeMessaging"
+    "nativeMessaging",
+    "userScripts"
   ],
   "optional_permissions": [
     "tabs"

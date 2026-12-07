@@ -53,6 +53,7 @@ import { installAnnotateSwBridge, rebindAnnotateChannel } from './annotate/annot
 import { injectPageToolScript, installPageToolSwBridge, rebindPageToolChannel } from './pageTool/pageToolSwBridge';
 import { wakeVerdict } from './manualWake';
 import { listPageFrames, scriptTarget } from './injectFrames';
+import { chromePageEvalDeps, runPageEval, userScriptsAvailable } from './pageEval';
 import { captureTabView, dispatchPageInput, shrinkJpeg, type CaptureTabOptions, type PageInputEvent } from './takeoverView';
 import { findActiveTab } from './activeTab';
 import { browserIdFromUserAgent } from './browserId';
@@ -637,6 +638,8 @@ export class BerrytraceRelay {
             version: manifest.version,
             hasOffscreen: typeof chrome.offscreen !== 'undefined',
             hasAlarms: typeof chrome.alarms !== 'undefined',
+            // 页面禁 eval 时的备用执行路能不能用（「允许用户脚本」开关）。见 pageEval.ts。
+            userScriptsAvailable: userScriptsAvailable(),
             ua: navigator.userAgent,
             browserId: detectBrowserId(),
             swStartedAt: SW_STARTED_AT,
@@ -669,31 +672,12 @@ export class BerrytraceRelay {
       if (msg.method === 'berrytrace.pageEval') {
         // 在标签页的主世界里执行一段 JS 字符串，等它（含 Promise）出结果。
         // 返回 {ok:true,value} 或 {ok:false,error}：站点脚本抛错不算通道故障，交给上层按返回值判断。
-        // 依赖页面没有禁 eval 的 CSP；被禁时 error 里会带原话，上层照实报。
+        // 页面禁了 eval 时自动改用 chrome.userScripts.execute（两条路的取舍和实测见 pageEval.ts 文件头）。
         // frameId（可选）：在这个 iframe 里执行（chrome 的 frameId，来自 berrytrace.listFrames）；不给 = 顶层页面。
         const { tabId, code, frameId } = (msg.params?.[0] ?? {}) as { tabId?: number; code?: string; frameId?: number };
         if (typeof tabId !== 'number' || typeof code !== 'string') throw new Error('pageEval 要 tabId 和 code');
-        const [injected] = await chrome.scripting.executeScript({
-          target: scriptTarget(tabId, frameId),
-          world: 'MAIN',
-          args: [code],
-          // 🔴 不能写 async/await：tsconfig target 是 es6，编译会换成引用外部 __awaiter 的写法，
-          // 而这个函数是被序列化后注入页面的，页面里没有那个辅助函数 ⇒ 抛 ReferenceError，
-          // executeScript 回 result:undefined（2026-11-12 Windows 实测）。用 Promise 链。
-          func: (c: string) => {
-            const fail = (e: any) => ({ ok: false, error: String((e && (e.stack || e.message)) || e) });
-            try {
-              // 间接 eval：在全局作用域求值，和调试器的 Runtime.evaluate 同一个语义
-              return Promise.resolve((0, eval)(c)).then(
-                (v: unknown) => ({ ok: true, value: v === undefined ? null : JSON.parse(JSON.stringify(v)) }),
-                fail,
-              );
-            } catch (e: any) {
-              return fail(e);
-            }
-          },
-        });
-        ws.send(JSON.stringify({ id: msg.id, result: injected?.result ?? { ok: false, error: 'executeScript 没有返回' } }));
+        const result = await runPageEval(chromePageEvalDeps(), scriptTarget(tabId, frameId), code);
+        ws.send(JSON.stringify({ id: msg.id, result }));
         return;
       }
       // 请人接管时不挂调试器的画面与输入（为什么见 takeoverView.ts 文件头）。
