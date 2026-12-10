@@ -114,6 +114,8 @@ export interface PageInputResult {
   frameId: number;
   /** 命中的元素标签名（诊断用）；键入时是获得焦点的元素。 */
   target: string;
+  /** 仅 mousePressed 带：这一下按下之后页面里的焦点元素换了没有（可选字段，旧宿主忽略即可）。 */
+  focusChanged?: boolean;
 }
 
 interface InputScripting {
@@ -126,13 +128,13 @@ interface InputScripting {
 }
 
 /** 在一个 frame 里命中测试并派发；命中的是 iframe 时不派发，回它在 window.frames 里的下标和换算后的坐标。 */
-type FrameHit = { done: true; target: string } | { done: false; childIndex: number; x: number; y: number };
+type FrameHit = { done: true; target: string; focusChanged?: boolean } | { done: false; childIndex: number; x: number; y: number };
 
 /**
  * 🔴 会被序列化后注入页面：不能引用外部变量，也不能写 async/await（见 berrytraceRelay.ts 的 pageEval 注释）。
  * 跑在扩展的隔离环境里（ISOLATED）：页面脚本改不了这里的函数，派发的事件照样进页面的监听器。
  */
-function pointerInFrame(ev: PageInputEvent & { x: number; y: number }): FrameHit {
+export function pointerInFrame(ev: PageInputEvent & { x: number; y: number }): FrameHit {
   const deepHit = (x: number, y: number): Element | null => {
     let el = document.elementFromPoint(x, y);
     // 开放的 shadow root 往里钻（封闭的钻不进去，落在宿主元素上）
@@ -168,15 +170,50 @@ function pointerInFrame(ev: PageInputEvent & { x: number; y: number }): FrameHit
   };
   const mouse = (type: string, extra: Record<string, unknown>) => el.dispatchEvent(new MouseEvent(type, { ...base, ...extra }));
   const store = window as unknown as { __btTakeoverDown?: Element | null };
+  let focusChanged: boolean | undefined;
   if (ev.type === 'mousePressed') {
     ptr('pointerdown', { button, buttons: buttons || 1 });
     const go = mouse('mousedown', { button, buttons: buttons || 1, detail: 1 });
     store.__btTakeoverDown = el;
     if (go) {
       // 浏览器原生按下会把焦点交给最近的可聚焦祖先；合成事件不会，这里补上。
+      const deepActive = (): Element | null => {
+        let a = document.activeElement;
+        for (let i = 0; i < 16 && a && a.shadowRoot && a.shadowRoot.activeElement; i++) a = a.shadowRoot.activeElement;
+        return a;
+      };
+      const before = deepActive();
+      // 窗口没有系统焦点时（手机接管的常态）el.focus()/blur() 只换 activeElement，浏览器不发 focus/blur/focusin/focusout，
+      // 页面的失焦校验（Element Plus 表单项的 blur 触发）就永远不重新检查。先挂一次性监听看有没有原生事件，没有再手工补。
+      let native = false;
+      const seeNative = () => { native = true; };
+      const names = ['focus', 'blur', 'focusin', 'focusout'];
+      for (const n of names) window.addEventListener(n, seeNative, true);
       const focusable = el.closest('input,textarea,select,button,a[href],[tabindex],[contenteditable=""],[contenteditable="true"]') as HTMLElement | null;
       if (focusable) focusable.focus();
-      else if (document.activeElement && document.activeElement !== document.body) (document.activeElement as HTMLElement).blur?.();
+      else if (before && before !== document.body) {
+        (before as HTMLElement).blur?.();
+        // 无焦点窗口里 blur() 可能没把焦点换走（实测点输入框之间的缝后 activeElement 还是旧框）⇒ 让 body 接过焦点再还原。
+        if (deepActive() === before) {
+          const body = document.body;
+          const had = body.getAttribute('tabindex');
+          body.setAttribute('tabindex', '-1');
+          body.focus();
+          if (had === null) body.removeAttribute('tabindex'); else body.setAttribute('tabindex', had);
+        }
+      }
+      for (const n of names) window.removeEventListener(n, seeNative, true);
+      const after = deepActive();
+      focusChanged = after !== before;
+      if (focusChanged && !native && !document.hasFocus()) {
+        const fire = (type: string, target: Element, related: Element | null, bubbles: boolean) => {
+          try { target.dispatchEvent(new FocusEvent(type, { bubbles, composed: true, relatedTarget: related })); } catch { /* 老浏览器 */ }
+        };
+        const prev = before && before !== document.body ? before : null;
+        const next = after && after !== document.body ? after : null;
+        if (prev) { fire('blur', prev, next, false); fire('focusout', prev, next, true); }
+        if (next) { fire('focus', next, prev, false); fire('focusin', next, prev, true); }
+      }
     }
   } else if (ev.type === 'mouseReleased') {
     ptr('pointerup', { button, buttons: 0 });
@@ -210,11 +247,11 @@ function pointerInFrame(ev: PageInputEvent & { x: number; y: number }): FrameHit
       scroller.scrollBy(w.deltaX ?? 0, w.deltaY ?? 0);
     }
   }
-  return { done: true, target: el.tagName.toLowerCase() };
+  return focusChanged === undefined ? { done: true, target: el.tagName.toLowerCase() } : { done: true, target: el.tagName.toLowerCase(), focusChanged };
 }
 
 /** 🔴 同 pointerInFrame：会被序列化注入，不许引用外部变量、不许 async。在焦点所在的 frame 里键入。 */
-function keyboardInFrame(ev: PageInputEvent): { target: string; handled: boolean } {
+export function keyboardInFrame(ev: PageInputEvent): { target: string; handled: boolean } {
   let el = document.activeElement as HTMLElement | null;
   for (let i = 0; i < 16 && el && el.shadowRoot && el.shadowRoot.activeElement; i++) el = el.shadowRoot.activeElement as HTMLElement;
   if (!el || el.tagName === 'IFRAME' || el.tagName === 'FRAME') return { target: el ? el.tagName.toLowerCase() : '', handled: false };
@@ -231,7 +268,10 @@ function keyboardInFrame(ev: PageInputEvent): { target: string; handled: boolean
     try { return [n.selectionStart ?? n.value.length, n.selectionEnd ?? n.value.length]; } catch { return [n.value.length, n.value.length]; }
   };
   const tag = el.tagName.toLowerCase();
+  // 焦点不在可编辑元素上（body、点了空隙之后）时不许插入：execCommand 会落进上一个框的选区里。
+  const editable = isText(el) || el.isContentEditable === true || !!el.closest('[contenteditable=""],[contenteditable="true"]');
   if (ev.type === 'insertText') {
+    if (!editable) return { target: tag, handled: false };
     // execCommand 走浏览器自己的编辑路径（会发 beforeinput/input，撤销栈也对）；窗口不在前台等情况下它可能返回 false，再退回改 value。
     if (document.execCommand('insertText', false, ev.text)) return { target: tag, handled: true };
     if (isText(el)) {
@@ -251,7 +291,7 @@ function keyboardInFrame(ev: PageInputEvent): { target: string; handled: boolean
   const go = el.dispatchEvent(new KeyboardEvent('keydown', init));
   if (go) {
     if (ev.key === 'Backspace' || ev.key === 'Delete') {
-      if (!document.execCommand(ev.key === 'Backspace' ? 'delete' : 'forwardDelete', false) && isText(el)) {
+      if (!(editable && document.execCommand(ev.key === 'Backspace' ? 'delete' : 'forwardDelete', false)) && isText(el)) {
         const [s, e] = sel(el);
         if (s !== e) setValue(el, el.value.slice(0, s) + el.value.slice(e), s, 'deleteContentBackward', null);
         else if (ev.key === 'Backspace' && s > 0) setValue(el, el.value.slice(0, s - 1) + el.value.slice(s), s - 1, 'deleteContentBackward', null);
@@ -302,7 +342,7 @@ export async function dispatchPageInput(scripting: InputScripting, tabId: number
     });
     const hit = r?.result as FrameHit | undefined;
     if (!hit) return { frameId, target: '' };
-    if (hit.done) return { frameId, target: hit.target };
+    if (hit.done) return hit.focusChanged === undefined ? { frameId, target: hit.target } : { frameId, target: hit.target, focusChanged: hit.focusChanged };
     frames ??= await listPageFrames(scripting as never, tabId);
     const want = [...path, hit.childIndex];
     const child = frames.find((f) => f.path.length === want.length && f.path.every((p, i) => p === want[i]));

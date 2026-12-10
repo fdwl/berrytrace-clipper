@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
-import { describe, expect, it, vi, beforeEach } from 'vitest';
-import { captureTabView, dispatchPageInput } from './takeoverView';
+import { describe, expect, it, vi, beforeEach, afterEach } from 'vitest';
+import { captureTabView, dispatchPageInput, keyboardInFrame } from './takeoverView';
 
 describe('captureTabView', () => {
   const deps = (o: { active?: boolean[]; state?: string } = {}) => {
@@ -144,5 +144,125 @@ describe('dispatchPageInput', () => {
     input.focus();
     await dispatchPageInput(fakeTab({ 0: { win: window } }), 1, { type: 'key', key: 'Enter' });
     expect(clicked).toBe(1);
+  });
+
+  describe('焦点（窗口没有系统焦点：手机接管的常态）', () => {
+    const tab = () => fakeTab({ 0: { win: window } });
+    const press = (t: ReturnType<typeof tab>, el: Element) => {
+      document.elementFromPoint = () => el;
+      return dispatchPageInput(t, 1, { type: 'mousePressed', x: 5, y: 5, button: 'left' });
+    };
+    /** 模拟无焦点窗口：hasFocus 为 false，且 focus()/blur() 不发原生焦点事件（可信事件在 window 捕获阶段被吞掉）。 */
+    let swallow: ((e: Event) => void) | null = null;
+    const unfocusedWindow = () => {
+      document.hasFocus = () => false;
+      swallow = (e) => { if (e.isTrusted) e.stopImmediatePropagation(); };
+      for (const t of ['focus', 'blur', 'focusin', 'focusout']) window.addEventListener(t, swallow, true);
+    };
+    afterEach(() => {
+      if (swallow) for (const t of ['focus', 'blur', 'focusin', 'focusout']) window.removeEventListener(t, swallow, true);
+      swallow = null;
+      delete (document as { hasFocus?: unknown }).hasFocus;
+    });
+    const record = (log: string[]) => {
+      for (const t of ['focus', 'blur', 'focusin', 'focusout']) {
+        document.addEventListener(t, (e) => log.push(`${t}:${(e.target as HTMLElement).id}>${((e as FocusEvent).relatedTarget as HTMLElement | null)?.id ?? '-'}`), true);
+      }
+    };
+
+    it('a) 无焦点窗口里换输入框 ⇒ 手工补发：旧框 blur+focusout，新框 focus+focusin，relatedTarget 对上', async () => {
+      document.body.innerHTML = '<input id="a"><input id="b">';
+      const [a, b] = [document.getElementById('a')!, document.getElementById('b')!];
+      const t = tab();
+      await press(t, a);
+      unfocusedWindow();
+      const log: string[] = [];
+      record(log);
+      const r = await press(t, b);
+      expect(document.activeElement).toBe(b);
+      expect(log).toEqual(['blur:a>b', 'focusout:a>b', 'focus:b>a', 'focusin:b>a']);
+      expect(r.focusChanged).toBe(true);
+    });
+
+    it('a) 原生已经发了焦点事件 ⇒ 不重复补发（每种恰好一次）', async () => {
+      document.body.innerHTML = '<input id="a"><input id="b">';
+      const [a, b] = [document.getElementById('a')!, document.getElementById('b')!];
+      const t = tab();
+      await press(t, a);
+      document.hasFocus = () => false; // 没吞事件：jsdom 的 focus() 照常发
+      const log: string[] = [];
+      record(log);
+      await press(t, b);
+      expect(log.filter((x) => x.startsWith('focusin:')).length).toBe(1);
+      expect(log.filter((x) => x.startsWith('blur:')).length).toBe(1);
+      expect(log.length).toBe(4);
+    });
+
+    it('a) 点同一个已聚焦的框 ⇒ 不补发、focusChanged 为 false', async () => {
+      document.body.innerHTML = '<input id="a">';
+      const a = document.getElementById('a')!;
+      const t = tab();
+      await press(t, a);
+      unfocusedWindow();
+      const log: string[] = [];
+      record(log);
+      expect((await press(t, a)).focusChanged).toBe(false);
+      expect(log).toEqual([]);
+    });
+
+    it('b) 点到不可聚焦的缝后键入 ⇒ 不插入、handled:false、不走 execCommand', async () => {
+      document.body.innerHTML = '<form id="f"><input id="a"></form>';
+      const a = document.getElementById('a') as HTMLInputElement;
+      const t = tab();
+      await press(t, a);
+      unfocusedWindow();
+      const exec = vi.fn(() => true);
+      document.execCommand = exec;
+      const gap = await press(t, document.getElementById('f')!);
+      expect(gap.focusChanged).toBe(true);
+      expect(document.activeElement).toBe(document.body);
+      const kb = await dispatchPageInput(t, 1, { type: 'insertText', text: 'Passw0rd99' });
+      expect(kb.target).toBe('body');
+      expect(exec).not.toHaveBeenCalled();
+      expect(a.value).toBe('');
+    });
+
+    it('b) blur() 没能把焦点换走（无焦点窗口）⇒ 点击处理里让 body 接过焦点', async () => {
+      document.body.innerHTML = '<form id="f"><input id="a"></form>';
+      const a = document.getElementById('a') as HTMLInputElement;
+      const t = tab();
+      await press(t, a);
+      a.blur = () => {};
+      await press(t, document.getElementById('f')!);
+      expect(document.activeElement).toBe(document.body);
+      expect(document.body.hasAttribute('tabindex')).toBe(false);
+    });
+
+    it('b) 键入在 body 上直接返回 handled:false；contenteditable 照常走 execCommand', async () => {
+      document.body.innerHTML = '<div id="c" contenteditable="true"></div>';
+      const t = tab();
+      const exec = vi.fn(() => true);
+      document.execCommand = exec;
+      const probe = async (text: string) => {
+        const [r] = await t.executeScript({ target: { frameIds: [0] }, func: keyboardInFrame, args: [{ type: 'insertText', text }] });
+        return r.result as { handled: boolean };
+      };
+      expect((await probe('x')).handled).toBe(false);
+      expect(exec).not.toHaveBeenCalled();
+      (document.getElementById('c') as HTMLElement).focus();
+      expect((await probe('x')).handled).toBe(true);
+      expect(exec).toHaveBeenCalledTimes(1);
+    });
+
+    it('c) mousePressed 带 focusChanged，mouseReleased 不带', async () => {
+      document.body.innerHTML = '<input id="a">';
+      const a = document.getElementById('a')!;
+      const t = tab();
+      document.elementFromPoint = () => a;
+      const down = await dispatchPageInput(t, 1, { type: 'mousePressed', x: 1, y: 1 });
+      const up = await dispatchPageInput(t, 1, { type: 'mouseReleased', x: 1, y: 1 });
+      expect(down).toEqual({ frameId: 0, target: 'input', focusChanged: true });
+      expect(up).toEqual({ frameId: 0, target: 'input' });
+    });
   });
 });
