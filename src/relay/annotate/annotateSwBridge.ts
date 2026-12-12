@@ -42,7 +42,8 @@ function wakeClientSilently(): void {
   });
 }
 
-const TERMINAL_PANEL_ERRORS = /^(PANEL_HOST_UNAVAILABLE|PANEL_HOST_EXITED)/;
+// UNKNOWN_METHOD：客户端比扩展旧，没有侧栏这条接口，重试多久都不会好，必须直接告诉用户去升级客户端。
+const TERMINAL_PANEL_ERRORS = /^(PANEL_HOST_UNAVAILABLE|PANEL_HOST_EXITED|UNKNOWN_METHOD)/;
 
 export function rebindAnnotateChannel(ch: HostChannel): void {
   channel = ch;
@@ -97,7 +98,7 @@ export function installAnnotateSwBridge(ch: HostChannel): void {
         .catch((e: Error) => {
           const m = String(e?.message ?? e);
           if (m.startsWith('RELAY_NOT_CONNECTED')) { notConnected(); return; }
-          sendResponse({ ok: false, error: m.replace(/^PANEL_HOST_[A-Z]+:\s*/, ''), terminal: TERMINAL_PANEL_ERRORS.test(m) });
+          sendResponse({ ok: false, error: m.startsWith('UNKNOWN_METHOD') ? '莓莓印记客户端版本太旧，不支持浏览器侧栏，请升级客户端' : m.replace(/^PANEL_HOST_[A-Z]+:\s*/, ''), terminal: TERMINAL_PANEL_ERRORS.test(m) });
         });
       return true;
     }

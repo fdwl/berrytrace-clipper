@@ -41,6 +41,7 @@ type UrlReply = { ok: true; url: string } | { ok: false; error: string; terminal
 
 async function boot(): Promise<void> {
   show('正在连接莓莓印记客户端…');
+  let attempts = 0;
   for (;;) {
     const r = await new Promise<UrlReply | undefined>((res) => chrome.runtime.sendMessage({ type: 'berrytrace-agent-panel-url' }, (x) => { void chrome.runtime.lastError; res(x); }));
     if (r?.ok) {
@@ -52,7 +53,12 @@ async function boot(): Promise<void> {
       return;
     }
     if (r && !r.ok && r.terminal) { show(r.error, true); return; }
-    show('正在启动莓莓印记客户端…');
+    attempts += 1;
+    // 不设期限、不判失败（等待就是等待）；只是等久了把实情写出来，而不是一直说「正在启动」：
+    // 没连上 ≠ 在启动，客户端可能已开着只是没和这个浏览器配上，或根本没被唤起。
+    if (r && !r.ok && r.error !== 'NOT_CONNECTED') show(`客户端回了错误，仍在重试：${r.error}`);
+    else if (attempts <= 4) show('正在启动莓莓印记客户端…');
+    else show('还没连上莓莓印记客户端。请确认它已打开并已登录；若浏览器弹出「打开莓莓印记？」请点允许。仍在自动重试…');
     await new Promise((x) => setTimeout(x, 1500));
   }
 }
