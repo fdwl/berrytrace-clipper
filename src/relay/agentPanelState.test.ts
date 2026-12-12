@@ -20,6 +20,18 @@ describe('侧栏等客户端：显示什么', () => {
   });
 });
 
+describe('老客户端没挂侧栏接口', () => {
+  it('UNKNOWN_METHOD → 明说要重启/升级客户端，不写「正在启动」', () => {
+    const v = panelWaitView({ ok: false, error: 'UNKNOWN_METHOD: berrytrace.chat.agentPanel' }, { attempt: 3, version: '1' });
+    expect(v.text).toContain('重启');
+    expect(v.text).not.toContain('正在启动');
+    expect(v.detail).toContain('UNKNOWN_METHOD');
+  });
+  it('对照组：别的非终局错误仍是「正在启动」', () => {
+    expect(panelWaitView({ ok: false, error: 'DISCONNECTED' }).text).toContain('正在启动');
+  });
+});
+
 describe('卡住时那行小字：能说清最后一次失败是什么', () => {
   it('非终局的其它错误：原文原样出现，带次数和版本', () => {
     const v = panelWaitView({ ok: false, error: 'DISCONNECTED' }, { attempt: 7, version: '1.7.3.9731' });

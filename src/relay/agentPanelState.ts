@@ -52,6 +52,11 @@ export function panelWaitView(r: PanelUrlReply | undefined, ctx: PanelWaitContex
       detail,
     };
   }
+  // 老版本客户端（启动时没装扩展、之后才装）没挂侧栏接口，回 UNKNOWN_METHOD：重试没有用，要重启或升级客户端。
+  // 失效条件：线上客户端都已带「中继造出来时补挂侧栏接口」（git grep -n attachChatHandlers -- electron）后可删。
+  if (r && !r.ok && /^UNKNOWN_METHOD/.test(r.error ?? '')) {
+    return { text: '客户端没有提供侧栏接口。请重启莓莓印记客户端；还不行就把客户端升级到最新版。', showLaunch: false, detail };
+  }
   return { text: '正在启动莓莓印记客户端…', showLaunch: false, detail };
 }
 
