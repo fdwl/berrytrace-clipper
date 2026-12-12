@@ -50,10 +50,13 @@ import {
   type RecordingStateView,
 } from './recordSwBridge';
 import { installAnnotateSwBridge, rebindAnnotateChannel } from './annotate/annotateSwBridge';
+import { injectPageToolScript, installPageToolSwBridge, rebindPageToolChannel } from './pageTool/pageToolSwBridge';
 import { wakeVerdict } from './manualWake';
-import { runSelfTest } from './selftest';
 import { listPageFrames, scriptTarget } from './injectFrames';
+import { chromePageEvalDeps, runPageEval, userScriptsAvailable } from './pageEval';
+import { captureTabView, dispatchPageInput, shrinkJpeg, type CaptureTabOptions, type PageInputEvent } from './takeoverView';
 import { findActiveTab } from './activeTab';
+import { browserIdFromUserAgent } from './browserId';
 
 /** 宿主 App 监听的默认端口。可被设置覆盖 —— 端口撞车是常态，不是异常。 */
 const DEFAULT_RELAY_PORT = 47823;
@@ -202,11 +205,7 @@ const RELAY_BUILD = RELAY_CAPABILITY_MARK.slice('BT-RELAY-CAPABLE:'.length);
  * 顺序要紧：Edge 的 UA 里**同时含有** `Chrome/`，所以先判 Edge。
  */
 function detectBrowserId(): string {
-  const ua = typeof navigator !== 'undefined' ? navigator.userAgent : '';
-  if (/\bEdg\//.test(ua)) return 'edge';
-  if (/\bOPR\//.test(ua)) return 'opera';
-  if (/\bChrome\//.test(ua)) return 'chrome';
-  return 'other';
+  return browserIdFromUserAgent(typeof navigator !== 'undefined' ? navigator.userAgent : '');
 }
 
 /**
@@ -639,6 +638,8 @@ export class BerrytraceRelay {
             version: manifest.version,
             hasOffscreen: typeof chrome.offscreen !== 'undefined',
             hasAlarms: typeof chrome.alarms !== 'undefined',
+            // 页面禁 eval 时的备用执行路能不能用（「允许用户脚本」开关）。见 pageEval.ts。
+            userScriptsAvailable: userScriptsAvailable(),
             ua: navigator.userAgent,
             browserId: detectBrowserId(),
             swStartedAt: SW_STARTED_AT,
@@ -658,38 +659,44 @@ export class BerrytraceRelay {
         return;
       }
       // ── 「只注入、不挂调试器」通道（宿主端 inject:true）──────────────────────
-      // 起因：部分站点（实测 life-data.cn，字节安全 SDK）只要标签挂着 chrome.debugger，
-      // 页面就起不来 / 几秒内把调试会话断掉；挂得早晚都一样（2026-11-12 Windows 实测）。
-      // 这一组调用全程不碰 chrome.debugger，页面里看不到调试连接。
+      // 有的页面在挂着 chrome.debugger 时打不开或会断开调试会话（2026-11-12 Windows 实测），
+      // 这一组调用不挂调试器，改用扩展的 scripting 接口在页面里执行。
       // 失效条件：宿主不再有 inject 通道（`git grep -n "inject: true\|inject:true" -- electron` 零命中）后可删。
+      // 宿主 browser_current_tab action=bridge：往标签注入网页调插件工具的转发脚本（pageTool/ 文件头）
+      if (msg.method === 'berrytrace.pageToolInject') {
+        const { tabId, frameId, allFrames, watch } = (msg.params?.[0] ?? {}) as { tabId?: number; frameId?: number; allFrames?: boolean; watch?: boolean };
+        if (typeof tabId !== 'number') throw new Error('pageToolInject 要 tabId');
+        ws.send(JSON.stringify({ id: msg.id, result: await injectPageToolScript(tabId, { frameId, allFrames: allFrames === true, watch: watch === true }) }));
+        return;
+      }
       if (msg.method === 'berrytrace.pageEval') {
         // 在标签页的主世界里执行一段 JS 字符串，等它（含 Promise）出结果。
         // 返回 {ok:true,value} 或 {ok:false,error}：站点脚本抛错不算通道故障，交给上层按返回值判断。
-        // 依赖页面没有禁 eval 的 CSP；被禁时 error 里会带原话，上层照实报。
+        // 页面禁了 eval 时自动改用 chrome.userScripts.execute（两条路的取舍和实测见 pageEval.ts 文件头）。
         // frameId（可选）：在这个 iframe 里执行（chrome 的 frameId，来自 berrytrace.listFrames）；不给 = 顶层页面。
         const { tabId, code, frameId } = (msg.params?.[0] ?? {}) as { tabId?: number; code?: string; frameId?: number };
         if (typeof tabId !== 'number' || typeof code !== 'string') throw new Error('pageEval 要 tabId 和 code');
-        const [injected] = await chrome.scripting.executeScript({
-          target: scriptTarget(tabId, frameId),
-          world: 'MAIN',
-          args: [code],
-          // 🔴 不能写 async/await：tsconfig target 是 es6，编译会换成引用外部 __awaiter 的写法，
-          // 而这个函数是被序列化后注入页面的，页面里没有那个辅助函数 ⇒ 抛 ReferenceError，
-          // executeScript 回 result:undefined（2026-11-12 Windows 实测）。用 Promise 链。
-          func: (c: string) => {
-            const fail = (e: any) => ({ ok: false, error: String((e && (e.stack || e.message)) || e) });
-            try {
-              // 间接 eval：在全局作用域求值，和调试器的 Runtime.evaluate 同一个语义
-              return Promise.resolve((0, eval)(c)).then(
-                (v: unknown) => ({ ok: true, value: v === undefined ? null : JSON.parse(JSON.stringify(v)) }),
-                fail,
-              );
-            } catch (e: any) {
-              return fail(e);
-            }
-          },
-        });
-        ws.send(JSON.stringify({ id: msg.id, result: injected?.result ?? { ok: false, error: 'executeScript 没有返回' } }));
+        const result = await runPageEval(chromePageEvalDeps(), scriptTarget(tabId, frameId), code);
+        ws.send(JSON.stringify({ id: msg.id, result }));
+        return;
+      }
+      // 请人接管时不挂调试器的画面与输入（为什么见 takeoverView.ts 文件头）。
+      if (msg.method === 'berrytrace.captureTab') {
+        const { tabId, quality, maxWidth, maxHeight } = (msg.params?.[0] ?? {}) as { tabId?: number } & CaptureTabOptions;
+        if (typeof tabId !== 'number') throw new Error('captureTab 要 tabId');
+        const result = await captureTabView(
+          { tabs: chrome.tabs as never, windows: chrome.windows as never, scripting: chrome.scripting as never, shrink: shrinkJpeg },
+          tabId,
+          { quality, maxWidth, maxHeight },
+        );
+        ws.send(JSON.stringify({ id: msg.id, result }));
+        return;
+      }
+      if (msg.method === 'berrytrace.pageInput') {
+        const { tabId, event, focusFrameId } = (msg.params?.[0] ?? {}) as { tabId?: number; event?: PageInputEvent; focusFrameId?: number };
+        if (typeof tabId !== 'number' || !event || typeof event.type !== 'string') throw new Error('pageInput 要 tabId 和 event');
+        const result = await dispatchPageInput(chrome.scripting as never, tabId, event, focusFrameId);
+        ws.send(JSON.stringify({ id: msg.id, result }));
         return;
       }
       if (msg.method === 'berrytrace.listFrames') {
@@ -957,15 +964,6 @@ export class BerrytraceRelay {
         ws.send(JSON.stringify({ id: msg.id, result: { build: RELAY_BUILD, tabs: out } }));
         return;
       }
-      if (msg.method === 'berrytrace.selftest') {
-        const report = await runSelfTest(
-          (msg.params?.[0] ?? {}) as { fixtureBase: string },
-          // 逐条上报：连接万一中途断了，宿主至少知道断在哪一条上。
-          (c) => { try { ws.send(JSON.stringify({ method: 'berrytrace.case', params: [c] })); } catch { /* 断了就断了 */ } },
-        );
-        ws.send(JSON.stringify({ id: msg.id, result: report }));
-        return;
-      }
       ws.send(JSON.stringify({ id: msg.id, error: `未知方法 ${msg.method}` }));
     } catch (e: any) {
       ws.send(JSON.stringify({ id: msg.id, error: String(e?.message ?? e) }));
@@ -1076,9 +1074,11 @@ export function initBerrytraceRelay(): BerrytraceRelay {
     recordingBridgeInstalled = true;
     installRecordingSwBridge(singleton);
     installAnnotateSwBridge(singleton);   // 标记模式：同样顶层同步装
+    installPageToolSwBridge(singleton);   // 网页调插件工具：同样顶层同步装
   } else {
     rebindRecordingChannel(singleton);   // restartBerrytraceRelay 换了对象
     rebindAnnotateChannel(singleton);
+    rebindPageToolChannel(singleton);
   }
   installKeepaliveAlarm();
   installUserActivityWake();
