@@ -54,6 +54,8 @@ import { injectPageToolScript, installPageToolSwBridge, rebindPageToolChannel } 
 import { wakeVerdict } from './manualWake';
 import { listPageFrames, scriptTarget } from './injectFrames';
 import { chromePageEvalDeps, runPageEval, userScriptsAvailable } from './pageEval';
+import { chromeDocumentWatchDeps, goBackInTab, keepTabLoaded, PAGE_REPLACED_ERROR, raceDocumentReplaced } from './tabDocument';
+import { KeepAlivePage, type OffscreenApi } from './swKeepAlive';
 import { captureTabView, dispatchPageInput, shrinkJpeg, type CaptureTabOptions, type PageInputEvent } from './takeoverView';
 import { findActiveTab } from './activeTab';
 import { browserIdFromUserAgent } from './browserId';
@@ -95,7 +97,7 @@ let lastNudgeAt = 0;
  *
  * 1. **service worker 空闲 30 秒就被回收**，连接跟着断。
  *    Chrome 116 起 WebSocket 收发消息会重置这个计时器 ⇒ 只要我们自己按时说话，
- *    连着的时候就不会被回收。间隔取 20s，留 10s 余量（网络抖一下不至于正好踩线）。
+ *    连着的时候就不会被回收（116 以前不算数，另靠 swKeepAlive.ts）。间隔取 20s，留 10s 余量（网络抖一下不至于正好踩线）。
  * 2. 🔴 **被回收之后，没有任何东西会主动把它叫醒去重连。**
  *    `setTimeout` 排的重连随 worker 一起消失 —— 这就是 0828 那次
  *    「配对页说连上了，宿主等了 180 秒一个连接都没有」的真正原因：
@@ -259,6 +261,7 @@ export function relayDiag(event: string, detail?: string): void {
 }
 
 export class BerrytraceRelay {
+  private readonly _keepAlivePage = new KeepAlivePage((chrome as unknown as { offscreen?: OffscreenApi }).offscreen, navigator.userAgent);
   private _ws: WebSocket | null = null;
   /**
    * **我们发给宿主**的请求在等应答（录制那条线用）。
@@ -502,7 +505,9 @@ export class BerrytraceRelay {
     // 宿主一眼就能说出「连上来的是不是我刚装的那一版」。改代码时记得改它。
     const url = `ws://127.0.0.1:${settings.port}/extension?token=${encodeURIComponent(settings.token!)}`
       + `&build=${encodeURIComponent(RELAY_BUILD)}`
-      + `&browser=${encodeURIComponent(detectBrowserId())}`;
+      + `&browser=${encodeURIComponent(detectBrowserId())}`
+      // 后台启动时刻：宿主靠它分辨「断开又连上」是后台被浏览器回收了，还是只断了连接。
+      + `&sw=${SW_STARTED_AT}`;
     let ws: WebSocket;
     try {
       ws = new WebSocket(url);
@@ -519,6 +524,7 @@ export class BerrytraceRelay {
       this._reconnectDelay = RECONNECT_MIN_MS;
       this._attachRelayConnection(ws);
       this._startHeartbeat(ws);
+      void this._keepAlivePage.open();
       /*
        * 🔴 连上就问一次「现在在录吗」。
        * MV3 的 worker 随时被回收，回收之后缓存也没了 —— 不主动问的话，
@@ -530,9 +536,16 @@ export class BerrytraceRelay {
 
     ws.onclose = (ev: CloseEvent) => {
       relayDiag('close', `code=${ev?.code} reason=${ev?.reason ?? ''}`);
+      // 旧连接的关闭通知可能晚于新连接建立（旧的在 CLOSING 时 `_open` 就放行了）：
+      // 不认人就清状态，会把刚连上的那条当成断了，停掉它的心跳再开一条去顶掉它。
+      if (this._ws !== ws) return;
+      void this._keepAlivePage.close();
       this._stopHeartbeat();
       this._connection = null;
       this._ws = null;
+      // 宿主不带关闭码地主动关（1005）= 同名浏览器又连上来一个（比如用户两个身份都装了扩展），把这条换下来了。
+      // 马上重连会把对方再顶掉，两边一秒一次互相踢；这种只等闹钟或用户活动。
+      if (ev?.code === 1005) return;
       this._scheduleReconnect();
     };
 
@@ -558,9 +571,17 @@ export class BerrytraceRelay {
    * 然后把它**包一层门房**：自己命名空间的和控制消息先吃掉，其余原样转给它。
    */
   private _attachRelayConnection(ws: WebSocket): void {
+    const reconnectOnClose = ws.onclose;
     const connection = new RelayConnection(ws);
+    // 上游构造时把 onclose 也占了：不接回来，连上过再断就没人停心跳、没人排重连，
+    // 只能等下一次闹钟（30 秒到 1 分钟）或用户切标签 —— 「装着、开着、就是没连上」。
+    const releaseTabs = ws.onclose;
+    ws.onclose = (event: CloseEvent) => {
+      releaseTabs?.call(ws, event);
+      reconnectOnClose?.call(ws, event);
+    };
     connection.onclose = () => {
-      this._connection = null;
+      if (this._connection === connection) this._connection = null;
     };
     this._connection = connection;
 
@@ -676,8 +697,27 @@ export class BerrytraceRelay {
         // frameId（可选）：在这个 iframe 里执行（chrome 的 frameId，来自 berrytrace.listFrames）；不给 = 顶层页面。
         const { tabId, code, frameId } = (msg.params?.[0] ?? {}) as { tabId?: number; code?: string; frameId?: number };
         if (typeof tabId !== 'number' || typeof code !== 'string') throw new Error('pageEval 要 tabId 和 code');
-        const result = await runPageEval(chromePageEvalDeps(), scriptTarget(tabId, frameId), code);
+        const target = scriptTarget(tabId, frameId);
+        const result = await raceDocumentReplaced(
+          chromeDocumentWatchDeps(), target,
+          () => runPageEval(chromePageEvalDeps(), target, code),
+          () => ({ ok: false, error: PAGE_REPLACED_ERROR }),
+        );
         ws.send(JSON.stringify({ id: msg.id, result }));
+        return;
+      }
+      if (msg.method === 'berrytrace.tabGoBack') {
+        const { tabId } = (msg.params?.[0] ?? {}) as { tabId?: number };
+        if (typeof tabId !== 'number') throw new Error('tabGoBack 要 tabId');
+        await goBackInTab(chrome.scripting as never, tabId);
+        ws.send(JSON.stringify({ id: msg.id, result: { ok: true } }));
+        return;
+      }
+      if (msg.method === 'berrytrace.keepTab') {
+        const { tabId } = (msg.params?.[0] ?? {}) as { tabId?: number };
+        if (typeof tabId !== 'number') throw new Error('keepTab 要 tabId');
+        await keepTabLoaded(chrome.tabs as never, tabId);
+        ws.send(JSON.stringify({ id: msg.id, result: { ok: true } }));
         return;
       }
       // 请人接管时不挂调试器的画面与输入（为什么见 takeoverView.ts 文件头）。
@@ -742,7 +782,7 @@ export class BerrytraceRelay {
         const { tabId } = (msg.params?.[0] ?? {}) as { tabId?: number };
         if (typeof tabId !== 'number') throw new Error('tabInfo 要 tabId');
         const tab = await chrome.tabs.get(tabId);
-        ws.send(JSON.stringify({ id: msg.id, result: { url: tab.url ?? '', title: tab.title ?? '', status: tab.status ?? '' } }));
+        ws.send(JSON.stringify({ id: msg.id, result: { url: tab.url ?? '', title: tab.title ?? '', status: tab.status ?? '', discarded: tab.discarded === true } }));
         return;
       }
       if (msg.method === 'berrytrace.focusTab') {

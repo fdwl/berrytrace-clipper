@@ -27,6 +27,7 @@
  */
 
 import { createMarkdownContent } from 'defuddle/full';
+import { KEEP_ALIVE_MS } from './swKeepAlive';
 
 type Req = { target?: string; action?: string; html?: string; url?: string };
 
@@ -41,3 +42,8 @@ chrome.runtime.onMessage.addListener((req: Req, _sender, sendResponse) => {
   }
   return true;
 });
+
+// Chrome 116 以前替 service worker 续命，为什么见 swKeepAlive.ts。worker 被回收后这一声也会把它叫起来重连。
+if (location.hash === '#keepalive') {
+  setInterval(() => { void chrome.runtime.sendMessage({ target: 'bt-sw', action: 'keepalive' }).catch(() => {}); }, KEEP_ALIVE_MS);
+}
