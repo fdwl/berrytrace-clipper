@@ -32,4 +32,12 @@ describe('findActiveTab', () => {
   it('一个都没有 ⇒ 抛 NO_ACTIVE_TAB，不猜别的窗口', async () => {
     await expect(findActiveTab(fakeTabs([]))).rejects.toThrow(NO_ACTIVE_TAB);
   });
+
+  it('焦点在扩展的对话小窗口上 ⇒ 取最近用过的普通窗口的活动标签', async () => {
+    const api: TabsQueryLike = {
+      async query(q) { return 'windowId' in q && q.windowId === 4 ? [{ id: 8, windowId: 4, url: 'https://a.test/' }] : []; },
+    };
+    const got = await findActiveTab(api, { getLastFocused: async () => ({ id: 4 }) });
+    expect(got.tabId).toBe(8);
+  });
 });

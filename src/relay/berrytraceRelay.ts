@@ -735,7 +735,7 @@ export class BerrytraceRelay {
       if (msg.method === 'berrytrace.activeTab') {
         // 用户此刻正在看的标签（最后获得焦点的普通窗口里的活动标签），给右侧栏 Agent 读写「当前页」用。
         // 只读标签信息，不开标签、不切标签、不挂调试器；拿到 tabId 后宿主再走 pageEval。取法与理由见 activeTab.ts。
-        ws.send(JSON.stringify({ id: msg.id, result: await findActiveTab(chrome.tabs as never) }));
+        ws.send(JSON.stringify({ id: msg.id, result: await findActiveTab(chrome.tabs as never, chrome.windows as never) }));
         return;
       }
       if (msg.method === 'berrytrace.tabInfo') {

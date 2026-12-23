@@ -12,6 +12,17 @@
  */
 import { isFromPanelFrame } from './panelFrameGuard';
 import { panelWaitView, WAKE_URL, type PanelWaitView } from './agentPanelState';
+import { PANEL_WINDOW_QUERY } from './agentPanelOpen';
+import { findActiveTab } from './activeTab';
+
+const inOwnWindow = location.search === PANEL_WINDOW_QUERY;
+
+/** 用户正在看的那一页：右侧栏里是本窗口的活动标签；独立小窗口里是最近用过的普通窗口的活动标签。 */
+async function userTab(): Promise<{ url?: string; title?: string; windowId?: number } | undefined> {
+  if (inOwnWindow) return findActiveTab(chrome.tabs as never, chrome.windows as never).catch(() => undefined);
+  const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
+  return tab;
+}
 
 const msg = document.getElementById('msg') as HTMLElement;
 const state = document.getElementById('state') as HTMLElement;
@@ -93,12 +104,13 @@ async function boot(): Promise<void> {
 /** 把本窗口当前标签页的网址和标题告诉对话页，让它随每条消息告诉 Agent「用户正在看哪一页」。 */
 async function postPageContext(): Promise<void> {
   if (!frameReady || !frame.contentWindow) return;
-  const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
+  const tab = await userTab();
   if (!tab?.url) return;
   // caps：本扩展认得的侧栏能力。老版本不带这个字段，对话页据此把「截取当前页」置灰并说明，而不是点了没反应。
   frame.contentWindow.postMessage({ type: 'berrytrace-page-context', url: tab.url, title: tab.title ?? '', caps: ['capture-page'] }, origin);
 }
 chrome.tabs.onActivated.addListener(() => { void postPageContext(); });
+if (inOwnWindow) chrome.windows.onFocusChanged.addListener(() => { void postPageContext(); });
 chrome.tabs.onUpdated.addListener((_id, info, tab) => { if (tab.active && (info.url || info.title || info.status === 'complete')) void postPageContext(); });
 
 /** 对话页里的「标记网页元素」按钮：只认来自我们那个 iframe（来源与窗口都对得上）的消息。 */
@@ -127,8 +139,8 @@ function toast(text: string): void {
 /** 对话页里的「截取当前页」：拍本窗口当前标签页的可见区域，走标记同一条交接路径，作为文件芯片填进输入框。 */
 async function captureCurrentPage(): Promise<void> {
   try {
-    const win = await chrome.windows.getCurrent();
-    const dataUrl = await chrome.tabs.captureVisibleTab(win.id ?? chrome.windows.WINDOW_ID_CURRENT, { format: 'png' });
+    const tab = await userTab();
+    const dataUrl = await chrome.tabs.captureVisibleTab(tab?.windowId ?? chrome.windows.WINDOW_ID_CURRENT, { format: 'png' });
     const r = await new Promise<{ ok?: boolean; error?: string } | undefined>((res) => chrome.runtime.sendMessage(
       { type: 'berrytrace-annotate-send', payload: { files: [{ filename: `page-${Date.now()}.png`, base64: dataUrl.split(',')[1], label: '当前页截图' }] } },
       (x) => { void chrome.runtime.lastError; res(x); },

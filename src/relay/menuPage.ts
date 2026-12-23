@@ -3,6 +3,7 @@
  * 「提取网页内容」就是原来的剪藏弹窗（popup.html），在同一个弹窗里切过去，不动剪藏本身。
  * 只在 Chrome 构建里作为默认弹窗（manifest.chrome.json）；Firefox / Safari 仍直接是剪藏弹窗。
  */
+import { openAgentPanel } from './agentPanelOpen';
 import { statusView, updateView, STATUS_POLL_MS, type UpdateStatus } from './menuStatus';
 
 const note = document.getElementById('note');
@@ -72,18 +73,15 @@ document.getElementById('m-annotate')?.addEventListener('click', () => {
 });
 
 // 「Agent 对话框」= 浏览器右侧栏里的 mini Agent。侧栏页自己去连客户端（没开就静默唤醒），这里只负责打开侧栏。
-// sidePanel.open 必须在用户点击的当下调用，所以放在这里而不是后台。
+// sidePanel.open 必须在用户点击的当下调用，所以放在这里而不是后台。没有右侧栏的浏览器开小窗口。
 document.getElementById('m-agent')?.addEventListener('click', async () => {
   try {
     const [tab] = await chrome.tabs.query({ active: true, lastFocusedWindow: true });
     if (tab?.id == null) { show('找不到当前标签页'); return; }
-    // 不带 tabId：对所有标签页生效。只对当前标签设的话，换到别的页面侧栏就会回到默认的剪藏面板
-    // （side-panel.html），在新页面上提示「This page cannot be clipped.」。
-    await chrome.sidePanel.setOptions({ path: 'agent-panel.html', enabled: true });
-    await chrome.sidePanel.open({ tabId: tab.id });
+    await openAgentPanel(chrome as never, tab.id);
     window.close();
   } catch (e) {
-    show(`打开侧栏失败：${String((e as Error)?.message ?? e)}`);
+    show(`打开对话框失败：${String((e as Error)?.message ?? e)}`);
   }
 });
 

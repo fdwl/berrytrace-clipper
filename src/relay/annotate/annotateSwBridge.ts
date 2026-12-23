@@ -11,6 +11,7 @@
  *    因为 sendToHost 的第三个参数必须是数。
  *    失效条件：sendToHost 支持「不设超时」之后，改成那个写法并删 NO_DEADLINE。
  */
+import { findActiveTab } from '../activeTab';
 import type { HostChannel } from '../recordSwBridge';
 import { CHAT_HANDOFF_METHOD } from './annotateCore';
 
@@ -38,9 +39,9 @@ async function toggleOnTab(tabId: number): Promise<void> {
 }
 
 async function toggleActiveTab(): Promise<void> {
-  const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
-  if (tab?.id == null || !/^https?:/i.test(tab.url ?? '')) return;
-  try { await toggleOnTab(tab.id); } catch { /* 商店页 / chrome:// 等注入被系统拒绝：没有可标记的东西，静默 */ }
+  const tab = await findActiveTab(chrome.tabs as never, chrome.windows as never).catch(() => undefined);
+  if (!tab || !/^https?:/i.test(tab.url)) return;
+  try { await toggleOnTab(tab.tabId); } catch { /* 商店页 / chrome:// 等注入被系统拒绝：没有可标记的东西，静默 */ }
 }
 
 /** 在 service worker 顶层同步调。 */

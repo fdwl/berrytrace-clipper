@@ -835,7 +835,7 @@ const debouncedUpdateContextMenu = debounce(async (tabId: number) => {
 			];
 
 		const browserType = await detectBrowser();
-		if (browserType === 'chrome') {
+		if (browserType === 'chrome' && typeof chrome.sidePanel?.open === 'function') {
 			menuItems.push({
 				id: 'open-side-panel',
 				title: browser.i18n.getMessage('openSidePanel'),

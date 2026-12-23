@@ -29,14 +29,23 @@ interface TabLike {
 }
 
 export interface TabsQueryLike {
-  query(q: { active: boolean; lastFocusedWindow: boolean; windowType: 'normal' }): Promise<TabLike[]>;
+  query(q: { active: boolean; lastFocusedWindow: boolean; windowType: 'normal' } | { active: boolean; windowId: number }): Promise<TabLike[]>;
+}
+
+export interface WindowsLastFocusedLike {
+  getLastFocused(q: { windowTypes: ['normal'] }): Promise<{ id?: number }>;
 }
 
 /** 找不到时抛的错误原话前缀，宿主照实转给模型。 */
 export const NO_ACTIVE_TAB = 'NO_ACTIVE_TAB';
 
-export async function findActiveTab(tabs: TabsQueryLike): Promise<ActiveTabInfo> {
-  const found = await tabs.query({ active: true, lastFocusedWindow: true, windowType: 'normal' });
+export async function findActiveTab(tabs: TabsQueryLike, windows?: WindowsLastFocusedLike): Promise<ActiveTabInfo> {
+  let found = await tabs.query({ active: true, lastFocusedWindow: true, windowType: 'normal' });
+  // 焦点在扩展自己的对话小窗口上时（没有右侧栏的浏览器），上面查不到东西，改问最近用过的普通窗口。
+  if (!found.length && windows) {
+    const win = await windows.getLastFocused({ windowTypes: ['normal'] }).catch(() => undefined);
+    if (win?.id != null) found = await tabs.query({ active: true, windowId: win.id });
+  }
   const tab = found.find(t => typeof t.id === 'number');
   if (!tab || typeof tab.id !== 'number') {
     throw new Error(`${NO_ACTIVE_TAB}: 浏览器里没有可用的活动标签（最后获得焦点的窗口不是普通浏览器窗口，或窗口里没有标签）`);
