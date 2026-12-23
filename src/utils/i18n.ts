@@ -26,6 +26,7 @@ import 'dayjs/locale/nb';
 import 'dayjs/locale/nl';
 import 'dayjs/locale/pl';
 import 'dayjs/locale/pt';
+import 'dayjs/locale/pt-br';
 import 'dayjs/locale/ro';
 import 'dayjs/locale/ru';
 import 'dayjs/locale/sv';
@@ -34,6 +35,7 @@ import 'dayjs/locale/tl-ph';
 import 'dayjs/locale/tr';
 import 'dayjs/locale/uk';
 import 'dayjs/locale/vi';
+import 'dayjs/locale/zh-cn';
 import 'dayjs/locale/zh-tw';
 import 'dayjs/locale/zh';
 
@@ -125,20 +127,32 @@ export async function setLanguage(language: string): Promise<void> {
 	});
 }
 
+// Traditional Chinese tags: explicit script, or a region that writes Traditional by default
+const TRADITIONAL_CHINESE = /^zh-(hant|tw|hk|mo)\b/;
+
+// Match a browser UI language tag (e.g. 'zh-CN', 'pt-BR', 'en-US') to one of our locale codes.
+// Our Chinese locales only exist with a region (zh_CN / zh_TW), so the base code 'zh' alone never matches.
+export function matchLanguageTag(tag: string, availableLangs: string[]): string {
+	const normalized = tag.toLowerCase().replace(/_/g, '-');
+	const exact = availableLangs.find(code => code.toLowerCase().replace(/_/g, '-') === normalized);
+	if (exact) {
+		return exact;
+	}
+
+	const base = normalized.split('-')[0];
+	if (base === 'zh') {
+		return TRADITIONAL_CHINESE.test(normalized) ? 'zh_TW' : 'zh_CN';
+	}
+	return availableLangs.includes(base) ? base : 'en';
+}
+
 // Helper function to match browser language to available languages
 export function matchBrowserLanguage(): string {
-	const browserLang = browser.i18n.getUILanguage().toLowerCase().split('-')[0]; // Get base language code
 	const availableLangs = getAvailableLanguages()
 		.map(lang => lang.code)
 		.filter(code => code !== ''); // Exclude system default option
 
-	// If browser language matches an available language, use it
-	if (availableLangs.includes(browserLang)) {
-		return browserLang;
-	}
-
-	// Otherwise default to English
-	return 'en';
+	return matchLanguageTag(browser.i18n.getUILanguage(), availableLangs);
 }
 
 export async function initializeI18n() {
@@ -270,7 +284,7 @@ export async function setupLanguageAndDirection(): Promise<void> {
 	const { code: languageCode, isRTL } = await getEffectiveLanguage();
 
 	// Set HTML lang attribute
-	document.documentElement.setAttribute('lang', languageCode);
+	document.documentElement.setAttribute('lang', languageCode.replace('_', '-'));
 
 	// Set RTL support
 	if (isRTL) {

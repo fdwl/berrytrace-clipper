@@ -71,7 +71,7 @@ This extension is a modified version of the open source Obsidian Web Clipper (MI
 | 截图 | 可选，最多 6 张，1280×800 或 640×480 | 见下 | 见下 |
 
 截图已有两张，是这个包在 Chromium 里跑出来的真实页面（内容是自己写的示例文章）：
-`assets/screenshot-highlight-1280x800.png`、`assets/screenshot-reader-1280x800.png`。扩展自带的按钮是英文，中文页面用它们前先看 `README.md` 风险第 8 条。
+`assets/screenshot-highlight-1280x800.png`、`assets/screenshot-reader-1280x800.png`。界面是中文，英文页面要用的话得在英文浏览器里另拍。
 
 以下几张要连着真实客户端才能拍，还没有：
 剪藏弹窗与保存结果、标记模式、侧栏对话、自动操作时的页面、录制工具条。拍的时候用公开网页，别拍到客户资料和账号。
@@ -93,6 +93,8 @@ How to test
 5. Annotate: click the toolbar icon, choose "标记页面元素" (Annotate), click an element and add a note.
 6. Side panel: click the toolbar icon and choose "Agent 对话框" (Agent chat).
 7. Automation: in the desktop app, ask the agent to open a public page in the browser and read its title. The browser displays its debugging notice while the agent works.
+
+Disconnect: click the toolbar icon and choose "断开" (Disconnect) in the status line at the top of the menu. The extension stays disconnected, also after a browser restart, until "重新连接" (Reconnect) is chosen in the same place or in the side panel.
 
 Debugger permission: used only after pairing, to operate tabs on the user's request.
 

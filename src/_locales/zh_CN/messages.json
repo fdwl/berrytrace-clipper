@@ -123,6 +123,9 @@
 	"commandQuickClip": {
 		"message": "快速剪藏"
 	},
+	"commandToggleAnnotate": {
+		"message": "切换标记模式"
+	},
 	"commandToggleHighlighter": {
 		"message": "切换高亮模式"
 	},
@@ -371,6 +374,12 @@
 	},
 	"highlighter": {
 		"message": "高亮"
+	},
+	"highlighterMenuClip": {
+		"message": "剪藏高亮"
+	},
+	"highlighterMenuEmpty": {
+		"message": "点选要高亮的内容"
 	},
 	"highlighterOn": {
 		"message": "高亮"
@@ -818,6 +827,25 @@
 	"readerFootnotes": {
 		"message": "脚注"
 	},
+	"readerExpandComments": {
+		"message": "展开 $1 条",
+		"placeholders": {
+			"1": {
+				"content": "$1"
+			}
+		}
+	},
+	"readerHighlightCount": {
+		"message": "$1 条高亮",
+		"placeholders": {
+			"1": {
+				"content": "$1"
+			}
+		}
+	},
+	"readerHighlightCountOne": {
+		"message": "1 条高亮"
+	},
 	"readerHighlightActiveLine": {
 		"message": "高亮当前行"
 	},
@@ -838,6 +866,9 @@
 	},
 	"readerLoading": {
 		"message": "正在净化…"
+	},
+	"readerOutline": {
+		"message": "目录"
 	},
 	"readerOn": {
 		"message": "阅读器"

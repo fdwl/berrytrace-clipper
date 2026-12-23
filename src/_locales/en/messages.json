@@ -123,6 +123,9 @@
 	"commandQuickClip": {
 		"message": "Quick clip"
 	},
+	"commandToggleAnnotate": {
+		"message": "Toggle annotate mode"
+	},
 	"commandToggleHighlighter": {
 		"message": "Toggle highlighter"
 	},
@@ -371,6 +374,12 @@
 	},
 	"highlighter": {
 		"message": "Highlighter"
+	},
+	"highlighterMenuClip": {
+		"message": "Clip highlights"
+	},
+	"highlighterMenuEmpty": {
+		"message": "Select elements to highlight"
 	},
 	"highlighterOn": {
 		"message": "Highlighter"
@@ -818,6 +827,25 @@
 	"readerFootnotes": {
 		"message": "Footnotes"
 	},
+	"readerExpandComments": {
+		"message": "Expand $1 more",
+		"placeholders": {
+			"1": {
+				"content": "$1"
+			}
+		}
+	},
+	"readerHighlightCount": {
+		"message": "$1 highlights",
+		"placeholders": {
+			"1": {
+				"content": "$1"
+			}
+		}
+	},
+	"readerHighlightCountOne": {
+		"message": "1 highlight"
+	},
 	"readerHighlightActiveLine": {
 		"message": "Highlight active line"
 	},
@@ -838,6 +866,9 @@
 	},
 	"readerLoading": {
 		"message": "Defuddling…"
+	},
+	"readerOutline": {
+		"message": "Outline"
 	},
 	"readerOn": {
 		"message": "Reader"

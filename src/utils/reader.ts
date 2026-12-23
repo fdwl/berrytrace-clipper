@@ -242,13 +242,14 @@ export class Reader {
 		const addToObsidianBtn = doc.createElement('button');
 		addToObsidianBtn.className = 'nav-btn';
 		addToObsidianBtn.setAttribute('aria-label', getMessage('addToObsidian'));
-		const obsidianIcon = doc.createElementNS('http://www.w3.org/2000/svg', 'svg');
-		obsidianIcon.setAttribute('width', '18');
-		obsidianIcon.setAttribute('height', '18');
-		obsidianIcon.setAttribute('viewBox', '0 0 256 256');
-		obsidianIcon.setAttribute('fill', 'currentColor');
-		setSVGChildren(obsidianIcon, '<path d="M94.82 149.44c6.53-1.94 17.13-4.9 29.26-5.71a102.97 102.97 0 0 1-7.64-48.84c1.63-16.51 7.54-30.38 13.25-42.1l3.47-7.14 4.48-9.18c2.35-5 4.08-9.38 4.9-13.56.81-4.07.81-7.64-.2-11.11-1.03-3.47-3.07-7.14-7.15-11.21a17.02 17.02 0 0 0-15.8 3.77l-52.81 47.5a17.12 17.12 0 0 0-5.5 10.2l-4.5 30.18a149.26 149.26 0 0 1 38.24 57.2ZM54.45 106l-1.02 3.06-27.94 62.2a17.33 17.33 0 0 0 3.27 18.96l43.94 45.16a88.7 88.7 0 0 0 8.97-88.5A139.47 139.47 0 0 0 54.45 106Z"/><path d="m82.9 240.79 2.34.2c8.26.2 22.33 1.02 33.64 3.06 9.28 1.73 27.73 6.83 42.82 11.21 11.52 3.47 23.45-5.8 25.08-17.73 1.23-8.67 3.57-18.46 7.75-27.53a94.81 94.81 0 0 0-25.9-40.99 56.48 56.48 0 0 0-29.56-13.35 96.55 96.55 0 0 0-40.99 4.79 98.89 98.89 0 0 1-15.29 80.34h.1Z"/><path d="M201.87 197.76a574.87 574.87 0 0 0 19.78-31.6 8.67 8.67 0 0 0-.61-9.48 185.58 185.58 0 0 1-21.82-35.9c-5.91-14.16-6.73-36.08-6.83-46.69 0-4.07-1.22-8.05-3.77-11.21l-34.16-43.33c0 1.94-.4 3.87-.81 5.81a76.42 76.42 0 0 1-5.71 15.9l-4.7 9.8-3.36 6.72a111.95 111.95 0 0 0-12.03 38.23 93.9 93.9 0 0 0 8.67 47.92 67.9 67.9 0 0 1 39.56 16.52 99.4 99.4 0 0 1 25.8 37.31Z"/>');
-		addToObsidianBtn.appendChild(obsidianIcon);
+		// Product mark, traced from custom/logo-256.png; same path as in settings.html and highlights.html
+		const productLogo = doc.createElementNS('http://www.w3.org/2000/svg', 'svg');
+		productLogo.setAttribute('width', '18');
+		productLogo.setAttribute('height', '18');
+		productLogo.setAttribute('viewBox', '32 32 192 192');
+		productLogo.setAttribute('fill', 'currentColor');
+		setSVGChildren(productLogo, '<path fill-rule="evenodd" d="M44 67 125 97 196 45 212 167Q215 193 188 197L92 211Q65 213 61 188ZM88 153a17 17 0 1 0 34 0 17 17 0 1 0-34 0ZM143 145a17 17 0 1 0 34 0 17 17 0 1 0-34 0Z"/>');
+		addToObsidianBtn.appendChild(productLogo);
 		addToObsidianBtn.addEventListener('click', () => {
 			if (Reader.isReaderPage) {
 				Reader.toggleReaderPageIframe(doc);
@@ -312,7 +313,7 @@ export class Reader {
 		// Outline button (mobile only, hidden until outline is generated)
 		const outlineBtn = doc.createElement('button');
 		outlineBtn.className = 'obsidian-reader-settings-trigger nav-btn nav-btn-outline';
-		outlineBtn.setAttribute('aria-label', 'Outline');
+		outlineBtn.setAttribute('aria-label', getMessage('readerOutline'));
 		outlineBtn.classList.add('is-hidden');
 		outlineBtn.appendChild(this.createSVG({
 			width: '18', height: '18', viewBox: '0 0 24 24', strokeWidth: '1.75',
@@ -1670,7 +1671,7 @@ export class Reader {
 					const hidden = countHidden(siblings);
 					countSpan.textContent = hidden > 0 ? `${hidden}` : '';
 					btn.classList.add('is-collapsed');
-					btn.setAttribute('aria-label', `Expand${hidden > 0 ? ` ${hidden} more` : ''}`);
+					btn.setAttribute('aria-label', getMessage('readerExpandComments', String(hidden)));
 				} else {
 					countSpan.textContent = '';
 					btn.classList.remove('is-collapsed');
@@ -2592,7 +2593,7 @@ export class Reader {
 							const countLink = doc.createElement('a');
 							countLink.href = '#';
 							countLink.className = 'metadata-highlights';
-							countLink.textContent = `${count} highlight${count === 1 ? '' : 's'}`;
+							countLink.textContent = count === 1 ? getMessage('readerHighlightCountOne') : getMessage('readerHighlightCount', String(count));
 							countLink.addEventListener('click', (e) => {
 								e.preventDefault();
 								browser.runtime.sendMessage({ action: 'openHighlights', domain });

@@ -9,6 +9,7 @@
  */
 import { snapshotElement } from '../recordSnapshot';
 import { buildHandoffPayload, cropBox } from './annotateCore';
+import { isRelayEnabled } from '../relaySwitch';
 
 const FLAG = '__berrytraceAnnotateInstalled';
 const w = window as unknown as Record<string, unknown>;
@@ -150,7 +151,7 @@ function install(): void {
       void navigator.clipboard?.writeText(payload.snippet ?? "").catch(() => {}); // 与调试标记一致：同时进剪贴板，失败不影响送达
       const r = await ask({ type: 'berrytrace-annotate-send', payload });
       if (r?.ok) { sent += 1; setStatus(shotFailed ? `已送进输入框（第 ${sent} 条），但截图没拍到：${shotError}` : `已送进输入框（第 ${sent} 条）`, shotFailed); }
-      else if (r?.error === 'NOT_CONNECTED') setStatus('客户端没连上：请先打开莓莓印记 App', true);
+      else if (r?.error === 'NOT_CONNECTED') setStatus(await isRelayEnabled() ? '客户端没连上：请先打开莓莓印记 App' : '你已断开与客户端的连接：点工具栏图标，在菜单里点「重新连接」', true);
       else setStatus(`没送成：${r?.error ?? '未知错误'}`, true);
     } catch (e) {
       setStatus(`没送成：${String((e as Error)?.message ?? e)}`, true);

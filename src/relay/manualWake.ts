@@ -40,7 +40,7 @@ export interface WakeReport {
 
 export function wakeVerdict(f: WakeFacts, port: number): WakeReport {
   if (!f.supported) return { code: 'unsupported', message: '这个浏览器不支持录制联动' };
-  if (!f.enabled) return { code: 'disabled', message: '浏览器联动被关掉了，请在插件设置里打开' };
+  if (!f.enabled) return { code: 'disabled', message: '你已断开与客户端的连接。点工具栏图标，在菜单里点「重新连接」' };
   if (!f.paired) {
     return {
       code: 'unpaired',

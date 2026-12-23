@@ -11,6 +11,13 @@ describe('菜单页连接状态', () => {
     expect(statusView(false).hint).not.toBe('');
     expect(statusView(true).hint).toBe('');
   });
+  it('用户点过断开 → 不管问到什么都显示已断开，给「重新连接」；没断开时给「断开」', () => {
+    for (const c of [true, false, undefined]) {
+      expect(statusView(c, false)).toMatchObject({ on: false, text: '已断开与客户端的连接', action: 'reconnect' });
+      expect(statusView(c).action).toBe('disconnect');
+    }
+    expect(updateView(false, undefined, false).text).toBe('');
+  });
 });
 
 describe('菜单页扩展更新状态', () => {

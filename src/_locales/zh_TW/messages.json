@@ -123,6 +123,9 @@
 	"commandQuickClip": {
 		"message": "快速擷取"
 	},
+	"commandToggleAnnotate": {
+		"message": "切換註記模式"
+	},
 	"commandToggleHighlighter": {
 		"message": "切換標記模式"
 	},
@@ -371,6 +374,12 @@
 	},
 	"highlighter": {
 		"message": "標記工具"
+	},
+	"highlighterMenuClip": {
+		"message": "擷取標記"
+	},
+	"highlighterMenuEmpty": {
+		"message": "點選要標記的內容"
 	},
 	"highlighterOn": {
 		"message": "螢光筆"
@@ -818,6 +827,25 @@
 	"readerFootnotes": {
 		"message": "註腳"
 	},
+	"readerExpandComments": {
+		"message": "展開 $1 則",
+		"placeholders": {
+			"1": {
+				"content": "$1"
+			}
+		}
+	},
+	"readerHighlightCount": {
+		"message": "$1 則標記",
+		"placeholders": {
+			"1": {
+				"content": "$1"
+			}
+		}
+	},
+	"readerHighlightCountOne": {
+		"message": "1 則標記"
+	},
 	"readerHighlightActiveLine": {
 		"message": "醒目標示目前行"
 	},
@@ -838,6 +866,9 @@
 	},
 	"readerLoading": {
 		"message": "正在去除雜訊…"
+	},
+	"readerOutline": {
+		"message": "目錄"
 	},
 	"readerOn": {
 		"message": "閱讀模式"

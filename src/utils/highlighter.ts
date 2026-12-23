@@ -12,6 +12,7 @@ import {
 import { detectBrowser, addBrowserClassToHtml } from './browser-detection';
 import dayjs from 'dayjs';
 import { generalSettings, loadSettings } from './storage-utils';
+import { getMessage } from './i18n';
 
 /**
  * Helper function to create SVG elements
@@ -404,7 +405,7 @@ export function createHighlighterMenu() {
 		const clipButton = document.createElement('button');
 		clipButton.id = 'obsidian-clip-button';
 		clipButton.className = 'mod-cta';
-		clipButton.textContent = 'Clip highlights';
+		clipButton.textContent = getMessage('highlighterMenuClip');
 		menu.appendChild(clipButton);
 		
 		// Add clear highlights button
@@ -433,7 +434,7 @@ export function createHighlighterMenu() {
 	} else {
 		const noHighlights = document.createElement('span');
 		noHighlights.className = 'no-highlights';
-		noHighlights.textContent = 'Select elements to highlight';
+		noHighlights.textContent = getMessage('highlighterMenuEmpty');
 		menu.appendChild(noHighlights);
 	}
 	
@@ -538,6 +539,13 @@ export function createHighlighterMenu() {
 	}
 
 	updateUndoRedoButtons();
+}
+
+// Redraw an open menu, e.g. once the interface language has loaded
+export function refreshHighlighterMenu() {
+	if (document.querySelector('.obsidian-highlighter-menu')) {
+		createHighlighterMenu();
+	}
 }
 
 function removeHighlighterMenu() {

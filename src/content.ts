@@ -10,6 +10,7 @@ import { flattenShadowDom } from './utils/flatten-shadow-dom';
 import { serializeChildren } from './utils/dom-utils';
 import { saveFile } from './utils/file-utils';
 import { debugLog } from './utils/debug';
+import { initializeI18n } from './utils/i18n';
 import { updateSidebarWidth, addResizeHandle, cleanupResizeHandlers } from './utils/iframe-resize';
 import { parseForClip } from './utils/clip-utils';
 
@@ -421,6 +422,9 @@ declare global {
 	}
 
 	async function initializeHighlighter() {
+		await initializeI18n();
+		// The menu may already be open: a toggle message can arrive before the language is read
+		highlighter.refreshHighlighterMenu();
 		await loadSettings();
 
 		if (generalSettings.alwaysShowHighlights) {

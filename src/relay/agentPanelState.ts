@@ -41,6 +41,9 @@ export interface PanelWaitContext {
   version: string;
 }
 
+/** 用户自己点过「断开」时侧栏显示的话：不能说成「客户端没在运行」，那会让他去启动一个本来就开着的客户端。 */
+export const DISCONNECTED_TEXT = '你已断开与莓莓印记客户端的连接。重新连接后才能在这里和 Agent 对话。';
+
 /** 后台回了没连上客户端（或根本没回）时，页面显示的内容。 */
 export function panelWaitView(r: PanelUrlReply | undefined, ctx: PanelWaitContext = { attempt: 0, version: '' }): PanelWaitView {
   const detail = panelWaitDetail(r, ctx);

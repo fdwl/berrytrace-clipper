@@ -11,7 +11,8 @@
  * 标记：后台拿到客户端拼好的交接后，经这条长连接送来，这里 postMessage 进 iframe（对面只认扩展页来源）。
  */
 import { isFromPanelFrame } from './panelFrameGuard';
-import { panelWaitView, WAKE_URL, type PanelWaitView } from './agentPanelState';
+import { isRelayEnabled, onRelayEnabledChange, requestRelayEnabled } from './relaySwitch';
+import { DISCONNECTED_TEXT, panelWaitView, WAKE_URL, type PanelWaitView } from './agentPanelState';
 import { PANEL_WINDOW_QUERY } from './agentPanelOpen';
 import { findActiveTab } from './activeTab';
 
@@ -32,16 +33,17 @@ let origin = '';
 let frameReady = false;
 const pending: unknown[] = [];
 
-function show(text: string, retry = false): void {
+function show(text: string, action?: { label: string; run: () => void }): void {
   state.style.display = 'flex';
   frame.style.display = 'none';
   msg.textContent = text;
   document.getElementById('bt-detail')?.remove();
+  document.getElementById('bt-launch')?.remove();
   state.querySelector('button')?.remove();
-  if (retry) {
+  if (action) {
     const b = document.createElement('button');
-    b.textContent = '重试';
-    b.addEventListener('click', () => { void boot(); });
+    b.textContent = action.label;
+    b.addEventListener('click', action.run);
     state.appendChild(b);
   }
 }
@@ -80,12 +82,26 @@ function flush(): void {
 
 type UrlReply = { ok: true; url: string } | { ok: false; error: string; terminal?: boolean };
 
+function showDisconnected(): void {
+  show(DISCONNECTED_TEXT, {
+    label: '重新连接',
+    run: () => { void requestRelayEnabled(true).then((r) => { if (!r.ok) toast(`重新连接没成功：${r.error}`); }); },
+  });
+}
+
+/** 每次 boot 换一个号；开关来回切时旧的那一轮发现号变了就自己退出，不会两轮同时写 iframe。 */
+let bootSeq = 0;
+
 async function boot(): Promise<void> {
+  const seq = ++bootSeq;
+  if (!(await isRelayEnabled())) { if (seq === bootSeq) showDisconnected(); return; }
+  if (seq !== bootSeq) return;
   show('正在连接莓莓印记客户端…');
   let attempt = 0;
   for (;;) {
     attempt++;
     const r = await new Promise<UrlReply | undefined>((res) => chrome.runtime.sendMessage({ type: 'berrytrace-agent-panel-url' }, (x) => { void chrome.runtime.lastError; res(x); }));
+    if (seq !== bootSeq) return;
     if (r?.ok) {
       origin = new URL(r.url).origin;
       frame.addEventListener('load', () => { frameReady = true; flush(); void postPageContext(); }, { once: true });
@@ -94,9 +110,10 @@ async function boot(): Promise<void> {
       frame.style.display = 'block';
       return;
     }
-    if (r && !r.ok && r.terminal) { show(r.error, true); return; }
+    if (r && !r.ok && r.terminal) { show(r.error, { label: '重试', run: () => { void boot(); } }); return; }
     showWaiting(panelWaitView(r, { attempt, version: chrome.runtime.getManifest().version }));
     await new Promise((x) => setTimeout(x, 1500));
+    if (seq !== bootSeq) return;
   }
 }
 
@@ -155,6 +172,15 @@ async function captureCurrentPage(): Promise<void> {
 const port = chrome.runtime.connect({ name: 'bt-agent-panel' });
 port.onMessage.addListener((m: { type?: string; spec?: unknown }) => {
   if (m?.type === 'handoff') { pending.push(m.spec); flush(); }
+});
+
+// 在菜单里点了断开 / 重新连接：断开就把已经打开的对话页也收掉（它直接连着本机客户端），连回来再重新打开。
+onRelayEnabledChange((enabled) => {
+  if (enabled) { void boot(); return; }
+  bootSeq++;
+  frameReady = false;
+  frame.src = 'about:blank';
+  showDisconnected();
 });
 
 void boot();

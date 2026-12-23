@@ -154,6 +154,10 @@ for (const name of [...final.permissions, ...(final.optional_permissions ?? [])]
 if (!/^\d+\.\d+\.\d+$/.test(final.version)) problems.push(`版本号不是三段：${final.version}`);
 if (files.includes('pairing.json')) problems.push('包里带了 pairing.json（配对口令）');
 for (const file of files) if (/\.(map|pem|crx)$/.test(file)) problems.push(`不该进包：${file}`);
+// 上游 Obsidian 宝石图标的路径开头。合并上游代码可能把它带回来（政策：不得使用他人商标）。
+for (const file of files) if (/\.(html|js|css|svg)$/.test(file) && read(file).includes('M94.82 149.44')) problems.push(`${file} 里还有 Obsidian 图标`);
+// 上游商店页的地址。带回来就会把用户引到原版扩展。
+for (const file of files) if (/\.(html|js)$/.test(file) && /obsidian-web-clipper|web-clipper-obsidian/.test(read(file))) problems.push(`${file} 里还有上游扩展的商店地址或文件名`);
 const manifestText = read('manifest.json');
 for (const locale of STORE_LOCALES) {
 	const messages = JSON.parse(read(`_locales/${locale}/messages.json`));

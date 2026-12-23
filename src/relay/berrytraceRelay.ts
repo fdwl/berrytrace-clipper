@@ -57,6 +57,7 @@ import { chromePageEvalDeps, runPageEval, userScriptsAvailable } from './pageEva
 import { captureTabView, dispatchPageInput, shrinkJpeg, type CaptureTabOptions, type PageInputEvent } from './takeoverView';
 import { findActiveTab } from './activeTab';
 import { browserIdFromUserAgent } from './browserId';
+import { RELAY_ENABLED_KEY, SET_RELAY_ENABLED } from './relaySwitch';
 
 /** 宿主 App 监听的默认端口。可被设置覆盖 —— 端口撞车是常态，不是异常。 */
 const DEFAULT_RELAY_PORT = 47823;
@@ -376,6 +377,12 @@ export class BerrytraceRelay {
     this._connection = null;
     this._ws?.close();
     this._ws = null;
+    // 在途的请求不会再有应答了：当场拒，别让等着的页面（有的不设期限）一直挂着
+    for (const p of this._hostPending.values()) {
+      clearTimeout(p.timer);
+      p.reject(new Error('RELAY_NOT_CONNECTED'));
+    }
+    this._hostPending.clear();
   }
 
   /**
@@ -478,6 +485,8 @@ export class BerrytraceRelay {
   private async _connectLoop(): Promise<void> {
     if (this._stopped) return;
     const settings = await this._settings();
+    // 读设置是异步的：读的当口被 stop() 了（用户点「断开」）就不能再开连接
+    if (this._stopped) return;
     if (!settings.enabled || !settings.token) {
       // 没配对过就安静地待着。**不要在这里重试** —— 配对完成时会显式再调 start()。
       debugLog('自动化中继未配对或已关闭，待机');
@@ -1094,6 +1103,20 @@ export function initBerrytraceRelay(): BerrytraceRelay {
       // 用户在配对页点了「允许」，token 刚落盘 —— 立刻连，
       // 不然他要盯着一个「未连接」的界面等完整个退避周期。
       if (message?.type === 'berrytrace-relay-paired') { restartBerrytraceRelay(); return; }
+      // 菜单 / 侧栏里的「断开」「重新连接」。先落盘再换新对象：新对象读到 enabled=false 就待机，
+      // 之后闹钟、切标签、重启浏览器都走 `_settings()` 这一道，不会自己连回来。
+      if (message?.type === SET_RELAY_ENABLED) {
+        void (async () => {
+          try {
+            await chrome.storage.local.set({ [RELAY_ENABLED_KEY]: (message as { enabled?: boolean }).enabled !== false });
+            restartBerrytraceRelay();
+            sendResponse({ ok: true });
+          } catch (e) {
+            sendResponse({ ok: false, error: String((e as Error)?.message ?? e) });
+          }
+        })();
+        return true;
+      }
       // 🔴 用户打开了一个网页 —— `wakeContentScript.ts` 发来的。
       // **这条消息能被收到，本身就已经完成了一大半工作**：MV3 里
       // `sendMessage` 会把已回收的 worker 拉起来，而 worker 一起来

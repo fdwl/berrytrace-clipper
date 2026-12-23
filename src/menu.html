@@ -27,6 +27,7 @@
 			.dot { width: 9px; height: 9px; border-radius: 50%; background: #b8c2bd; box-shadow: 0 0 0 4px #b8c2bd33; }
 			.status.on .dot { background: var(--accent); box-shadow: 0 0 0 4px var(--accent-soft); }
 			.status small { margin-left: auto; color: var(--muted); font-weight: 400; font-size: 11px; }
+			#status-text, #status-toggle { white-space: nowrap; }
 			.items { display: grid; gap: 8px; }
 			.item { display: flex; align-items: center; gap: 12px; width: 100%; padding: 11px 12px; border: 1px solid var(--line); border-radius: 12px; background: var(--card); color: inherit; font: inherit; text-align: left; cursor: pointer; box-shadow: var(--shadow); transition: transform .12s, background .12s, border-color .12s; }
 			.item:hover { background: var(--hover); border-color: var(--accent); transform: translateY(-1px); }
@@ -42,7 +43,7 @@
 			<h1>莓莓印记</h1>
 			<span class="pill" id="ver"></span>
 		</header>
-		<div class="status" id="status"><span class="dot"></span><span id="status-text">正在检测客户端…</span><small id="status-hint"></small></div>
+		<div class="status" id="status"><span class="dot"></span><span id="status-text">正在检测客户端…</span><small><span id="status-hint"></span> <a href="#" id="status-toggle" style="color:var(--accent)">断开</a></small></div>
 		<div class="status upd" id="upd"><span class="dot"></span><span id="upd-text">正在检查更新…</span><small><a href="#" id="upd-now" style="display:none;color:var(--accent)">立即更新</a></small></div>
 		<div class="items">
 			<button class="item" id="m-annotate">
