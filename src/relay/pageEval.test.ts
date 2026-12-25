@@ -7,6 +7,7 @@ function deps(evalResult: unknown, us?: PageEvalDeps['userScriptsExecute']): Pag
   return {
     executeScript: vi.fn(async () => [{ result: evalResult }]),
     userScriptsExecute: us,
+    interpExecute: vi.fn(async () => [{ result: { ok: true, value: 'by-interp' } }]),
   } as never;
 }
 
@@ -70,10 +71,11 @@ describe('runPageEval', () => {
     expect(r).toMatchObject({ ok: true, value: null });
   });
 
-  it('eval 被拦 + 备用路不可用：回错并提示去开「允许用户脚本」', async () => {
-    const r = await runPageEval(deps({ ok: false, evalBlocked: true, error: 'unsafe-eval' }), target, '1');
-    expect(r).toMatchObject({ ok: false, evalBlocked: true, userScriptsAvailable: false });
-    expect(r.error).toContain('允许用户脚本');
+  it('eval 被拦 + 没开「允许用户脚本」：自动走解释器，不要求用户做任何事', async () => {
+    const d = deps({ ok: false, evalBlocked: true, error: 'unsafe-eval' });
+    const r = await runPageEval(d, target, '1');
+    expect(r).toMatchObject({ ok: true, value: 'by-interp', via: 'interp', evalBlocked: true });
+    expect(d.interpExecute).toHaveBeenCalledWith(target, '1');
   });
 });
 

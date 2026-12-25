@@ -155,6 +155,8 @@ module.exports = (env, argv) => {
 			'relay-annotate': './src/relay/annotate/annotateContentScript.ts',
 			// 网页调插件工具的转发脚本：宿主 bridge 时由 service worker 注入，不进 manifest 的 content_scripts
 			'relay-page-tool': './src/relay/pageTool/pageToolContentScript.ts',
+			// 页面禁了 eval 时执行宿主脚本的解释器：pageEval 按需注入主世界，不进 content_scripts
+			'relay-interp': './src/relay/interpEntry.ts',
 			// 弹窗里「唤醒录制工具条」按钮的脚本（自动唤醒没成时的手动补救）
 			'relay-wake-button': './src/relay/wakeButton.ts',
 			// 点工具栏图标的菜单页（标记 / Agent 对话框 / 提取网页内容）

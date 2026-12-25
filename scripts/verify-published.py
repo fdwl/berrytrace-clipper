@@ -32,6 +32,7 @@ all_ok = True
 all_ok &= check('顶层目录是 berrytrace-clipper/（解压后直接可加载）',
                 'berrytrace-clipper/manifest.json' in names)
 all_ok &= check('relay-pair.js 在包里', 'berrytrace-clipper/relay-pair.js' in names)
+all_ok &= check('relay-interp.js 在包里（页面禁 eval 时靠它执行）', 'berrytrace-clipper/relay-interp.js' in names)
 
 # 🔴 service worker 的文件名**带内容哈希**（见 webpack.config.js 里那段注释：
 # 名字不变，浏览器会一直跑缓存里的旧脚本，而且两边都不报错）。

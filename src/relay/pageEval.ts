@@ -1,12 +1,14 @@
 /**
  * berrytrace.pageEval 的执行：在标签页的主世界里跑一段宿主发来的 JS 字符串，等它（含 Promise）出结果。
  *
- * 两条路，调用方不用选（李博 2026-12-07：默认 eval，失败了插件自己换，外面不多一个参数）：
+ * 三条路，调用方不用选（李博 2026-12-07：默认 eval，失败了插件自己换，外面不多一个参数）：
  *   1. eval：`chrome.scripting.executeScript` 注入一个函数，函数里间接 eval。语义和调试器的
  *      Runtime.evaluate 一样，任何 Chrome 都能用。但页面的 CSP 不带 'unsafe-eval'（或开了 Trusted Types）时，
  *      eval 当场被拦（2026-12-07 无头 Chromium 149 实测，报 EvalError … 'unsafe-eval' is not an allowed source）。
  *   2. userScripts：`chrome.userScripts.execute` 把字符串当脚本注入主世界，不受页面 CSP 管（同日实测）。
- *      要 Chrome 135+，而且用户要在扩展详情页打开「允许用户脚本」，没打开时 `chrome.userScripts` 是 undefined。
+ *      要 Chrome 135+，而且用户要在扩展详情页打开「允许用户脚本」，开着才走这条。
+ *   3. interp：开关没开时，往主世界注入扩展自带的 JS 解释器执行（见 interpRun.ts）。
+ *      用户什么都不用设置（李博 2026-12-25：不能让用户去开开关）。
  *
  * 换路的判据是**先探再跑**：eval 那一路先在页面里求值 `'0'`，被拦就整段不跑用户代码、直接回 evalBlocked。
  * 不拿「用户代码报了 EvalError」当判据 —— 用户代码自己里面调 eval 报错时，前半段可能已经点过按钮，换路重跑会做两遍。
@@ -19,7 +21,12 @@
  * 语句形式下 Promise 被拒只能得到 null（拿不到原文），已如实写在返回的 note 里。
  */
 
-export type PageEvalVia = 'eval' | 'userScripts';
+import { INTERP_GLOBAL } from './interpName';
+
+export type PageEvalVia = 'eval' | 'userScripts' | 'interp';
+
+/** webpack 里 interpEntry 的产物名。 */
+const INTERP_FILE = 'relay-interp.js';
 
 export interface PageEvalResult {
   ok: boolean;
@@ -27,7 +34,7 @@ export interface PageEvalResult {
   error?: string;
   /** 走的是哪条路。宿主只看 ok/value/error 就够用；这个字段给日志和排查。 */
   via?: PageEvalVia;
-  /** 页面禁了 eval。和 userScriptsAvailable:false 一起出现时，宿主可以提示用户去开「允许用户脚本」。 */
+  /** 页面禁了 eval（这次走的是备用执行方式）。 */
   evalBlocked?: boolean;
   userScriptsAvailable?: boolean;
   note?: string;
@@ -46,6 +53,8 @@ export interface PageEvalDeps {
     args: [string];
     func: (code: string) => unknown;
   }): Promise<Array<{ result?: unknown }>>;
+  /** 用扩展自带的解释器在主世界执行。 */
+  interpExecute(target: PageEvalTarget, code: string): Promise<Array<{ result?: unknown }>>;
   /** 没有（API 不存在、开关没开）就传 undefined。 */
   userScriptsExecute?: (opts: {
     target: PageEvalTarget;
@@ -122,13 +131,13 @@ export async function runPageEval(deps: PageEvalDeps, target: PageEvalTarget, co
   if (!r.evalBlocked) return { ...r, via: 'eval' };
 
   if (!deps.userScriptsExecute) {
-    return {
-      ok: false,
-      evalBlocked: true,
-      userScriptsAvailable: false,
-      via: 'eval',
-      error: `这个网站禁止了 eval（${r.error ?? ''}）。在浏览器扩展管理页打开莓莓印记扩展的「允许用户脚本」后，会自动改用备用方式执行。`,
-    };
+    try {
+      const [hit] = await deps.interpExecute(target, code);
+      const out = (hit?.result ?? { ok: false, error: '解释器没有返回' }) as PageEvalResult;
+      return { ...out, via: 'interp', evalBlocked: true, userScriptsAvailable: false };
+    } catch (e) {
+      return { ok: false, evalBlocked: true, userScriptsAvailable: false, via: 'interp', error: String((e as Error)?.message ?? e) };
+    }
   }
   const mark = `${Date.now()}-${Math.random().toString(36).slice(2)}`;
   try {
@@ -143,6 +152,16 @@ export function chromePageEvalDeps(): PageEvalDeps {
   const us = (chrome as unknown as { userScripts?: { execute?: PageEvalDeps['userScriptsExecute'] } }).userScripts;
   return {
     executeScript: (opts) => chrome.scripting.executeScript(opts as never) as unknown as Promise<Array<{ result?: unknown }>>,
+    interpExecute: async (target, code) => {
+      await chrome.scripting.executeScript({ target, world: 'MAIN', files: [INTERP_FILE] });
+      return chrome.scripting.executeScript({
+        target,
+        world: 'MAIN',
+        args: [code, INTERP_GLOBAL],
+        // 会被序列化后注入页面，不能引用外部变量
+        func: (c: string, name: string) => (window as unknown as Record<string, (c: string) => unknown>)[name](c),
+      }) as unknown as Promise<Array<{ result?: unknown }>>;
+    },
     userScriptsExecute: us && typeof us.execute === 'function' ? (opts) => us.execute!(opts) : undefined,
   };
 }
