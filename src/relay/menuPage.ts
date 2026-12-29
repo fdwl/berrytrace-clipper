@@ -4,6 +4,7 @@
  * 只在 Chrome 构建里作为默认弹窗（manifest.chrome.json）；Firefox / Safari 仍直接是剪藏弹窗。
  */
 import { openAgentPanel } from './agentPanelOpen';
+import { mountPagePanel } from './pagePanelView';
 import { statusView, updateView, STATUS_POLL_MS, type UpdateStatus } from './menuStatus';
 
 const note = document.getElementById('note');
@@ -87,6 +88,21 @@ document.getElementById('m-agent')?.addEventListener('click', async () => {
 
 document.getElementById('m-clip')?.addEventListener('click', () => {
   window.location.href = 'popup.html';
+});
+
+const byId = <T extends HTMLElement>(id: string): T => document.getElementById(id) as T;
+void chrome.tabs.query({ active: true, lastFocusedWindow: true }).then(([tab]) => {
+  if (tab?.id == null) return;
+  return mountPagePanel(chrome.scripting as never, tab.id, {
+    root: byId('panel'),
+    title: byId('panel-title'),
+    toggle: byId<HTMLInputElement>('panel-toggle'),
+    logButton: byId('panel-log'),
+    clearButton: byId('panel-clear'),
+    logBox: byId('panel-log-box'),
+    list: byId('panel-list'),
+    error: byId('panel-error'),
+  });
 });
 
 export {};
