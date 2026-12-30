@@ -51,6 +51,7 @@ import {
 } from './recordSwBridge';
 import { installAnnotateSwBridge, rebindAnnotateChannel } from './annotate/annotateSwBridge';
 import { injectPageToolScript, installPageToolSwBridge, rebindPageToolChannel } from './pageTool/pageToolSwBridge';
+import { installOhosProtocolOpenBridge, rebindOhosProtocolChannel } from './ohosProtocolOpenBridge';
 import { wakeVerdict } from './manualWake';
 import { listPageFrames, scriptTarget } from './injectFrames';
 import { chromePageEvalDeps, runPageEval, userScriptsAvailable } from './pageEval';
@@ -1115,10 +1116,12 @@ export function initBerrytraceRelay(): BerrytraceRelay {
     installRecordingSwBridge(singleton);
     installAnnotateSwBridge(singleton);   // 标记模式：同样顶层同步装
     installPageToolSwBridge(singleton);   // 网页调插件工具：同样顶层同步装
+    installOhosProtocolOpenBridge(singleton);
   } else {
     rebindRecordingChannel(singleton);   // restartBerrytraceRelay 换了对象
     rebindAnnotateChannel(singleton);
     rebindPageToolChannel(singleton);
+    rebindOhosProtocolChannel(singleton);
   }
   installKeepaliveAlarm();
   installUserActivityWake();
